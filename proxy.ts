@@ -15,8 +15,8 @@ Deno.serve(
   {
     port: PORT,
     hostname: "localhost",
-    cert: await Deno.readTextFile("./cert.pem"),
-    key: await Deno.readTextFile("./key.pem"),
+//    cert: await Deno.readTextFile("./cert.pem"),
+//    key: await Deno.readTextFile("./key.pem"),
   },
   async (req: Request) => {
     const origin = req.headers.get("Origin");
