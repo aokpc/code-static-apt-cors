@@ -123,22 +123,26 @@ export async function handleRequest(request) {
     // 許可リスト内であることを毎回確認する
     let currentUrl = upstreamUrl
     for (let hop = 0; hop <= 5; hop++) {
-      upstream = await fetch(currentUrl, {
-        method: request.method,
-        headers: upstreamHeaders,
-        redirect: 'manual',
-        // Cloudflareエッジキャッシュ（Workers上でのみ有効。Node等の
-        // ローカル実行では無視される）
-        cf: {
-          cacheEverything: true,
-          cacheTtlByStatus: {
-            '200-299': ttl,
-            '301-308': 60 * 60,
-            '404': 60,
-            '500-599': 0
+      upstream = await fetch(
+        currentUrl,
+        // cfはCloudflare Workers固有オプション
+        /** @type {RequestInit} */ ({
+          method: request.method,
+          headers: upstreamHeaders,
+          redirect: 'manual',
+          // Cloudflareエッジキャッシュ（Workers上でのみ有効。Node等の
+          // ローカル実行では無視される）
+          cf: {
+            cacheEverything: true,
+            cacheTtlByStatus: {
+              '200-299': ttl,
+              '301-308': 60 * 60,
+              '404': 60,
+              '500-599': 0
+            }
           }
-        }
-      })
+        })
+      )
       if (![301, 302, 303, 307, 308].includes(upstream.status)) break
       const location = upstream.headers.get('location')
       if (location == null || hop === 5) break
