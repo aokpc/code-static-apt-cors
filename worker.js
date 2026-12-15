@@ -118,22 +118,44 @@ export async function handleRequest(request) {
   const ttl = cacheTtlSeconds(upstreamPath)
   let upstream
   try {
-    upstream = await fetch(upstreamUrl, {
-      method: request.method,
-      headers: upstreamHeaders,
-      redirect: 'follow',
-      // Cloudflareエッジキャッシュ（Workers上でのみ有効。Node等の
-      // ローカル実行では無視される）
-      cf: {
-        cacheEverything: true,
-        cacheTtlByStatus: {
-          '200-299': ttl,
-          '301-308': 60 * 60,
-          '404': 60,
-          '500-599': 0
+    // リダイレクトは手動で追う。許可リスト外ホスト・https以外への
+    // リダイレクトを追うとオープンプロキシ化するため、遷移先も
+    // 許可リスト内であることを毎回確認する
+    let currentUrl = upstreamUrl
+    for (let hop = 0; hop <= 5; hop++) {
+      upstream = await fetch(currentUrl, {
+        method: request.method,
+        headers: upstreamHeaders,
+        redirect: 'manual',
+        // Cloudflareエッジキャッシュ（Workers上でのみ有効。Node等の
+        // ローカル実行では無視される）
+        cf: {
+          cacheEverything: true,
+          cacheTtlByStatus: {
+            '200-299': ttl,
+            '301-308': 60 * 60,
+            '404': 60,
+            '500-599': 0
+          }
         }
+      })
+      if (![301, 302, 303, 307, 308].includes(upstream.status)) break
+      const location = upstream.headers.get('location')
+      if (location == null || hop === 5) break
+      let next
+      try {
+        next = new URL(location, currentUrl)
+      } catch {
+        return textResponse(502, 'Bad Gateway: invalid redirect location\n')
       }
-    })
+      if (next.protocol !== 'https:' || !ALLOWED_HOSTS.has(next.hostname)) {
+        return textResponse(
+          403,
+          `Forbidden: redirect to non-allowed host: ${next.hostname}\n`
+        )
+      }
+      currentUrl = next.href
+    }
   } catch (e) {
     return textResponse(
       502,
